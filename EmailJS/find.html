@@ -1,0 +1,1128 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="format-detection" content="telephone=no">
+<title>Location-Services</title>
+<style type="text/css">
+@font-face {
+    font-family: 'Material Icons';
+    font-style: normal;
+    font-weight: 400;
+    src: url('../Font/Google_Font.woff2') format('woff2');
+}
+.material-icons {
+    font-family: 'Material Icons';
+    font-weight: normal;
+    font-style: normal;
+    font-size: 26px;
+    line-height: 1;
+    letter-spacing: normal;
+    text-transform: none;
+    display: inline-block;
+    white-space: nowrap;
+    word-wrap: normal;
+    direction: ltr;
+    -webkit-font-smoothing: antialiased;
+}
+html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #eef1f4;
+    -webkit-tap-highlight-color: rgba(0,0,0,0);
+}
+/* 地图容器：只放凯立德 API 渲染出来的底图 */
+#mymap {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+/* 叠加层 1：轨迹线与轨迹点，用 SVG 画，不随地图缩放改变粗细 */
+#overlay {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 900;
+}
+#overlay svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+/* 轨迹连线：与轨迹点同色 */
+#overlay polyline.track {
+    fill: none;
+    stroke: #1a73e8;
+    stroke-width: 3;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+/* 轨迹点：实心点，半径固定为像素值，大小不随缩放变化 */
+#overlay circle.node {
+    fill: #1a73e8;
+    stroke: none;
+    pointer-events: none;
+}
+/* 路线：与轨迹同色，线宽略粗以示区别 */
+#overlay polyline.route {
+    fill: none;
+    stroke: #1a73e8;
+    stroke-width: 5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+/* 路线终点：稍大的实心点 */
+#overlay circle.routeEnd {
+    fill: #1a73e8;
+    stroke: none;
+    pointer-events: none;
+}
+/* 轨迹点的点按命中区：完全透明，只负责接收点击 */
+#overlay circle.hit {
+    fill: #1a73e8;
+    fill-opacity: 0;
+    stroke: none;
+    pointer-events: all;
+}
+/* 叠加层 2：我的位置指示器，盖在轨迹之上 */
+#indicator {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 901;
+}
+/* 定位锚点：零尺寸，靠 left/top 钉在定位点对应的屏幕像素上 */
+#dot {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    -webkit-transition: opacity .28s ease-out;
+    transition: opacity .28s ease-out;
+}
+#dot.ready {
+    opacity: 1;
+}
+#ring {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    width: 0;
+    height: 0;
+    border-radius: 50%;
+    -webkit-border-radius: 50%;
+}
+/* 米制圆：半径对应地图实距，扁平半透明蓝 + 单色白外圈 */
+#dot.metric #ring {
+    background-color: rgba(66,133,244,.30);
+    -webkit-box-shadow: 0 0 0 2px #ffffff;
+    box-shadow: 0 0 0 2px #ffffff;
+}
+/* 固定尺寸圆点：缩到一定级别后启用，扁平实心蓝 + 单色白外圈，半径恒定 */
+#dot.pinned #ring {
+    background-color: #1a73e8;
+    -webkit-box-shadow: 0 0 0 2px #ffffff;
+    box-shadow: 0 0 0 2px #ffffff;
+}
+/* 顶部输入条 */
+#bar {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 12px;
+    z-index: 9999;
+}
+#bar input {
+    display: block;
+    width: 100%;
+    height: 44px;
+    margin: 0;
+    padding: 0 16px;
+    border: 1px solid #d7dde4;
+    border-radius: 22px;
+    background-color: #ffffff;
+    color: #202124;
+    font-size: 15px;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-box-sizing: border-box;
+    box-sizing: border-box;
+    -webkit-box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+}
+#bar input.ph {
+    color: #9aa0a6;
+}
+#tip {
+    display: none;
+    margin-top: 6px;
+    padding: 0 4px;
+    color: #d93025;
+    font-size: 12px;
+    line-height: 16px;
+}
+/* 路线信息条：点一下即清除路线 */
+#routeInfo {
+    display: none;
+    margin-top: 6px;
+    padding: 0 14px;
+    height: 32px;
+    border: 1px solid #d7dde4;
+    border-radius: 16px;
+    background-color: #ffffff;
+    color: #1a73e8;
+    font-size: 12px;
+    line-height: 30px;
+    text-align: center;
+    cursor: pointer;
+    overflow: hidden;
+    -webkit-box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+}
+/* 底部悬浮区：左右撑满，记录胶囊占左侧、定位按钮钉在右侧 */
+#floatbar {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 22px;
+    height: 46px;
+    z-index: 9999;
+    font-size: 0;
+    line-height: 0;
+}
+/* 轨迹拨片开关：放在历史轨迹面板里，整行可点 */
+#switchWrap {
+    display: block;
+    position: relative;
+    height: 24px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: rgba(0,0,0,0);
+}
+#switchText {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    color: #5f6368;
+    font-size: 13px;
+    line-height: 24px;
+}
+#switch {
+    display: block;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    background-color: #d7dde4;
+    -webkit-transition: background-color .18s ease;
+    transition: background-color .18s ease;
+}
+#switch.on {
+    background-color: #1a73e8;
+}
+#knob {
+    position: absolute;
+    left: 2px;
+    top: 2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background-color: #ffffff;
+    -webkit-box-shadow: 0 1px 2px rgba(0,0,0,0.35);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.35);
+    -webkit-transition: -webkit-transform .18s ease;
+    transition: transform .18s ease;
+}
+#switch.on #knob {
+    -webkit-transform: translateX(18px);
+    transform: translateX(18px);
+}
+/* 胶囊型历史记录按钮：从最左边一直撑到定位按钮左侧 */
+#btnHist {
+    position: absolute;
+    left: 0;
+    right: 56px;
+    bottom: 0;
+    display: block;
+    height: 46px;
+    padding: 0 18px;
+    border: 1px solid #d7dde4;
+    border-radius: 23px;
+    background-color: #ffffff;
+    color: #3c4043;
+    font-size: 14px;
+    line-height: 44px;
+    text-align: center;
+    cursor: pointer;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+    -webkit-tap-highlight-color: rgba(0,0,0,0);
+}
+/* 圆形定位按钮：钉在最右侧，点击执行真实定位 */
+#btnLoc {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: block;
+    width: 46px;
+    height: 46px;
+    padding: 0;
+    border: 1px solid #d7dde4;
+    border-radius: 50%;
+    background-color: #ffffff;
+    color: #1a73e8;
+    font-size: 0;
+    line-height: 44px;
+    text-align: center;
+    cursor: pointer;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+    -webkit-tap-highlight-color: rgba(0,0,0,0);
+}
+#btnLoc .material-icons {
+    line-height: 44px;
+    vertical-align: top;
+}
+#btnHist:active, #btnLoc:active {
+    background-color: #e8f0fe;
+}
+/* 历史记录面板 */
+#histPanel {
+    display: none;
+    position: absolute;
+    right: 14px;
+    bottom: 82px;
+    z-index: 9998;
+    width: 260px;
+    background-color: #ffffff;
+    border: 1px solid #d7dde4;
+    border-radius: 12px;
+    -webkit-box-shadow: 0 2px 12px rgba(0,0,0,0.22);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.22);
+}
+#histHead {
+    padding: 10px 14px;
+    color: #80868b;
+    font-size: 12px;
+    line-height: 16px;
+    border-bottom: 1px solid #eceff1;
+}
+#histList {
+    max-height: 240px;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+}
+#histList div.row {
+    padding: 6px 8px 6px 14px;
+    overflow: hidden;
+    border-bottom: 1px solid #f1f3f4;
+}
+#histList .code {
+    float: left;
+    color: #202124;
+    font-size: 14px;
+    line-height: 24px;
+}
+#histList .time {
+    float: left;
+    margin-left: 8px;
+    color: #9aa0a6;
+    font-size: 11px;
+    line-height: 24px;
+}
+#histList button.del {
+    float: right;
+    display: block;
+    width: 26px;
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    border: 0 none;
+    background: none;
+    color: #9aa0a6;
+    font-size: 0;
+    line-height: 24px;
+    text-align: center;
+    cursor: pointer;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-tap-highlight-color: rgba(0,0,0,0);
+}
+#histList button.del .material-icons {
+    font-size: 18px;
+    line-height: 24px;
+    vertical-align: top;
+}
+#histList button.del:active {
+    color: #d93025;
+}
+#histEmpty {
+    display: none;
+    padding: 14px;
+    color: #9aa0a6;
+    font-size: 13px;
+    line-height: 18px;
+}
+/* 面板底部：轨迹拨片开关 */
+#histFoot {
+    padding: 10px 14px;
+    overflow: hidden;
+    border-top: 1px solid #eceff1;
+}
+</style>
+</head>
+<body>
+<div id="mymap"></div>
+<div id="overlay"></div>
+<div id="indicator"><span id="dot"><span id="ring"></span></span></div>
+<div id="bar">
+<input id="kcode" type="text" value="" autocomplete="off">
+<div id="tip"></div>
+<div id="routeInfo"></div>
+</div>
+<div id="histPanel">
+<div id="histHead">历史轨迹</div>
+<div id="histEmpty">暂无记录</div>
+<div id="histList"></div>
+<div id="histFoot">
+<div id="switchWrap" title="显示轨迹">
+<div id="switchText">轨迹</div>
+<div id="switch" class="on"><div id="knob"></div></div>
+</div>
+</div>
+</div>
+<div id="floatbar">
+<button type="button" id="btnHist" title="历史记录">记录</button>
+<button type="button" id="btnLoc" title="定位"><span class="material-icons">my_location</span></button>
+</div>
+
+<script language="javascript" type="text/javascript">
+/* 1) 读取密钥文件 ../Careland/Key/Key.env，取出 key
+ *    文件名大小写在不同系统下不一致，两种写法依次尝试 */
+var CARELAND_KEY = (function () {
+    var CANDIDATES = ['../Careland/Key/Key.env', '../Careland/Key/key.env'];
+    var text = null, i, xhr;
+    for (i = 0; i < CANDIDATES.length; i++) {
+        try {
+            xhr = new XMLHttpRequest();
+            xhr.open('GET', CANDIDATES[i], false);
+            try { if (xhr.overrideMimeType) { xhr.overrideMimeType('text/plain; charset=utf-8'); } } catch (e1) {}
+            xhr.send(null);
+            if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText) {
+                text = xhr.responseText;
+                break;
+            }
+        } catch (e2) {}
+    }
+    if (!text) { return ''; }
+
+    var out = {};
+    var lines = String(text).split(/\r?\n/);
+    for (i = 0; i < lines.length; i++) {
+        var line = lines[i].replace(/^\s+|\s+$/g, '');
+        if (!line || line.charAt(0) === '#') { continue; }
+        var idx = line.indexOf('=');
+        if (idx < 0) { continue; }
+        var k = line.substring(0, idx).replace(/^\s+|\s+$/g, '');
+        var v = line.substring(idx + 1).replace(/^\s+|\s+$/g, '');
+        if (v.length > 1 &&
+            ((v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') ||
+             (v.charAt(0) === "'" && v.charAt(v.length - 1) === "'"))) {
+            v = v.substring(1, v.length - 1);
+        }
+        out[k] = v;
+    }
+    return out.KEY || '';
+})();
+
+/* 触控版版本号：与 careland.html 保持一致，使用 v=1.1 */
+var CARELAND_API = 'https://mapapi.careland.com.cn/mobile/api/?key=' +
+    encodeURIComponent(CARELAND_KEY) + '&v=1.1';
+</script>
+
+<script language="javascript" type="text/javascript">
+/* 2) 地图初始化、K 码入库、轨迹渲染、真实定位与驾车路线规划 */
+(function () {
+    'use strict';
+
+    var INIT_X = 437733644;      /* 初始地图中心 */
+    var INIT_Y = 112697303;
+    var INIT_ZOOM = 17;          /* 初始缩放级别 */
+    var MIN_ZOOM = 4;            /* 自动适配时允许的级别上下限 */
+    var MAX_ZOOM = 19;
+    var NODE_RADIUS = 5;         /* 轨迹点半径（像素，固定，不随缩放变化） */
+    var HIT_RADIUS = 14;         /* 轨迹点点按命中半径（像素） */
+    var ROUTE_END_RADIUS = 7;    /* 路线终点标记半径（像素） */
+    var BASE_RADIUS_M = 10;      /* 我的位置指示器基准半径：地图实距 10 米 */
+    var SWITCH_ZOOM = 16;        /* 低于该级别，我的位置指示器改用固定尺寸圆点 */
+    var PIN_DIAMETER = 30;       /* 我的位置指示器固定圆点直径（像素） */
+    var PLACEHOLDER = '输入K码';
+    var NS = 'http://www.w3.org/2000/svg';
+    var DB_NAME = 'careland-finder';
+    var DB_VERSION = 1;
+    var STORE = 'kcodes';
+
+    var map = null, svg = null, inputEl = null, tipEl = null, geo = null;
+    var dotEl = null, ringEl = null, routeInfoEl = null;
+    var records = [];            /* 按时间升序的 {id, kcode, ts} */
+    var showTrack = true;        /* 拨片开关：是否显示轨迹 */
+    var histOpen = false;        /* 历史记录面板是否展开 */
+    var myPoint = null, myRadiusM = BASE_RADIUS_M;   /* 我的位置与精度半径 */
+    var routePath = null, routeEndKcode = null;      /* 已规划的路线坐标与终点 K 码 */
+    var rafPending = false, fitted = false, apiReady = false, dbReady = false;
+    var locating = false, routeDriving = null;
+    var idb = window.indexedDB || window.webkitIndexedDB || window.mozIndexedDB || window.msIndexedDB;
+    var db = null;
+
+    /* ---------- K 码：统一小写，按 3-3-3 插横杠 ---------- */
+    function digitsOf(s) {
+        return String(s === null || s === undefined ? '' : s).toLowerCase().replace(/[^0-9a-z]/g, '');
+    }
+    function normalizeKcode(s) {
+        var d = digitsOf(s);
+        if (!d) { return ''; }
+        return d.replace(/([0-9a-z]{3})(?=[0-9a-z])/g, '$1-');
+    }
+    /* 9 位，首位为象限 5-8，字符集不含字母 l 与 o */
+    function isValidKcode(digits) {
+        return /^[5-8][a-km-np-z0-9]{8}$/.test(digits);
+    }
+
+    /* ---------- 本地库（IndexedDB） ---------- */
+    function openDB(callback) {
+        if (!idb) { callback(false); return; }
+        var done = false;
+        function finish(ok) { if (done) { return; } done = true; callback(ok); }
+        try {
+            var req = idb.open(DB_NAME, DB_VERSION);
+            req.onupgradeneeded = function (e) {
+                var d = e.target.result;
+                if (!d.objectStoreNames.contains(STORE)) {
+                    var os = d.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+                    os.createIndex('ts', 'ts', { unique: false });
+                }
+            };
+            req.onsuccess = function (e) { db = e.target.result; finish(true); };
+            req.onerror = function () { finish(false); };
+            req.onblocked = function () { finish(false); };
+        } catch (err) { finish(false); }
+    }
+    /* 一次性读出全部记录，按时间先后排序 */
+    function readAll(callback) {
+        if (!db) { callback([]); return; }
+        var list = [];
+        try {
+            var tx = db.transaction([STORE], 'readonly');
+            var req = tx.objectStore(STORE).openCursor();
+            req.onsuccess = function (e) {
+                var cur = e.target.result;
+                if (cur) { list.push(cur.value); cur.continue(); }
+                else {
+                    list.sort(function (a, b) {
+                        if (a.ts !== b.ts) { return a.ts - b.ts; }
+                        return (a.id || 0) - (b.id || 0);
+                    });
+                    callback(list);
+                }
+            };
+            req.onerror = function () { callback([]); };
+        } catch (err) { callback([]); }
+    }
+    function addRecord(kcode, callback) {
+        if (!db) { callback(false); return; }
+        try {
+            var tx = db.transaction([STORE], 'readwrite');
+            tx.objectStore(STORE).add({ kcode: kcode, ts: (new Date()).getTime() });
+            tx.oncomplete = function () { callback(true); };
+            tx.onerror = function () { callback(false); };
+            tx.onabort = function () { callback(false); };
+        } catch (err) { callback(false); }
+    }
+    /* 按主键删除一条记录 */
+    function removeRecord(id, callback) {
+        if (!db) { callback(false); return; }
+        try {
+            var tx = db.transaction([STORE], 'readwrite');
+            tx.objectStore(STORE).delete(id);
+            tx.oncomplete = function () { callback(true); };
+            tx.onerror = function () { callback(false); };
+            tx.onabort = function () { callback(false); };
+        } catch (err) { callback(false); }
+    }
+
+    /* ---------- K 码 -> 坐标 -> 屏幕像素 ---------- */
+    function pointOf(kcode) {
+        if (!map || typeof map.kcodeToPoint !== 'function') { return null; }
+        var p = null;
+        try { p = map.kcodeToPoint(digitsOf(kcode)); } catch (e) { p = null; }
+        return p || null;
+    }
+    function screenList() {
+        var arr = [];
+        for (var i = 0; i < records.length; i++) {
+            var p = pointOf(records[i].kcode);
+            if (!p) { continue; }
+            var px = null;
+            try { px = map.pointToPixel(p); } catch (e) { px = null; }
+            if (px) { arr.push({ x: px.x, y: px.y, kcode: records[i].kcode }); }
+        }
+        return arr;
+    }
+    /* 每米对应多少屏幕像素：横向取 100 像素做探针，反算实际距离 */
+    function pixelsPerMeter(point) {
+        try {
+            var px = map.pointToPixel(point);
+            if (!px) { return 0; }
+            var probe = map.pixelToPoint(new Careland.Pixel(px.x + 100, px.y));
+            if (!probe) { return 0; }
+            var meters = map.getDistance(point, probe);
+            if (meters > 0) { return 100 / meters; }
+        } catch (e) {}
+        return 0;
+    }
+
+    function clearSvg() {
+        while (svg && svg.firstChild) { svg.removeChild(svg.firstChild); }
+    }
+    function el(name, cls) {
+        var e = document.createElementNS(NS, name);
+        if (cls) { e.setAttribute('class', cls); }
+        return e;
+    }
+    function polylineOf(arr, cls) {
+        var line = el('polyline', cls);
+        var s = '';
+        for (var i = 0; i < arr.length; i++) {
+            s += Math.round(arr[i].x) + ',' + Math.round(arr[i].y) + ' ';
+        }
+        line.setAttribute('points', s);
+        return line;
+    }
+
+    /* 轨迹连线与轨迹点：按时间先后连线，实心固定大小圆点，可点按 */
+    function paintTrack() {
+        if (!showTrack) { return; }
+        var arr = screenList();
+        if (arr.length > 1) { svg.appendChild(polylineOf(arr, 'track')); }
+        var i;
+        for (i = 0; i < arr.length; i++) {
+            var c = el('circle', 'node');
+            c.setAttribute('cx', Math.round(arr[i].x));
+            c.setAttribute('cy', Math.round(arr[i].y));
+            c.setAttribute('r', NODE_RADIUS);
+            svg.appendChild(c);
+        }
+    }
+    /* 路线：与轨迹同色，终点再加一个稍大的实心点 */
+    function paintRoute() {
+        if (!routePath || !routePath.length) { return; }
+        var arr = [];
+        for (var i = 0; i < routePath.length; i++) {
+            var px = null;
+            try { px = map.pointToPixel(routePath[i]); } catch (e) { px = null; }
+            if (px) { arr.push(px); }
+        }
+        if (arr.length < 2) { return; }
+        svg.appendChild(polylineOf(arr, 'route'));
+        var last = arr[arr.length - 1];
+        var e = el('circle', 'routeEnd');
+        e.setAttribute('cx', Math.round(last.x));
+        e.setAttribute('cy', Math.round(last.y));
+        e.setAttribute('r', ROUTE_END_RADIUS);
+        svg.appendChild(e);
+    }
+    /* 点按命中区：完全透明，浮在最上层，只负责接收点击 */
+    function paintHits() {
+        if (!showTrack) { return; }
+        var arr = screenList();
+        for (var i = 0; i < arr.length; i++) {
+            var h = el('circle', 'hit');
+            h.setAttribute('cx', Math.round(arr[i].x));
+            h.setAttribute('cy', Math.round(arr[i].y));
+            h.setAttribute('r', HIT_RADIUS);
+            h.setAttribute('data-kc', arr[i].kcode);
+            svg.appendChild(h);
+        }
+    }
+
+    function applyRing(mode, size, offset) {
+        if (dotEl.className !== mode) { dotEl.className = mode; }
+        ringEl.style.width  = size + 'px';
+        ringEl.style.height = size + 'px';
+        ringEl.style.left   = offset + 'px';
+        ringEl.style.top    = offset + 'px';
+    }
+    /* 我的位置指示器：与 careland.html 完全同一套样式与判定 */
+    function paintIndicator() {
+        if (!map || !dotEl || !ringEl) { return; }
+        if (!myPoint) { dotEl.className = ''; return; }
+        var px = null;
+        try { px = map.pointToPixel(myPoint); } catch (e) { px = null; }
+        if (!px) { dotEl.className = ''; return; }
+        dotEl.style.left = Math.round(px.x) + 'px';
+        dotEl.style.top  = Math.round(px.y) + 'px';
+
+        var zoom = INIT_ZOOM;
+        try { zoom = map.getZoom(); } catch (e) {}
+
+        if (zoom >= SWITCH_ZOOM) {
+            var ppm = pixelsPerMeter(myPoint);
+            if (ppm > 0) {
+                var r = myRadiusM * ppm;
+                if (r < 1) { r = 1; }
+                applyRing('metric', Math.round(r * 2), -Math.round(r));
+                dotEl.className = 'metric ready';
+                return;
+            }
+        }
+        applyRing('pinned', PIN_DIAMETER, -PIN_DIAMETER / 2);
+        dotEl.className = 'pinned ready';
+    }
+
+    function paint() {
+        rafPending = false;
+        if (!svg || !map) { return; }
+        clearSvg();
+        paintTrack();
+        paintRoute();
+        paintHits();
+        paintIndicator();
+    }
+
+    function schedule() {
+        if (rafPending) { return; }
+        rafPending = true;
+        if (window.requestAnimationFrame) {
+            window.requestAnimationFrame(paint);
+        } else {
+            window.setTimeout(paint, 16);
+        }
+    }
+
+    /* ---------- 真实定位 ---------- */
+    function onLocationComplete(results) {
+        locating = false;
+        if (!results || !results.point) { showTip('定位失败，请重试'); return; }
+        var accuracy = results.accuracy || 0;
+        myPoint   = results.point;
+        myRadiusM = accuracy > BASE_RADIUS_M ? accuracy : BASE_RADIUS_M;
+        clearRoute();                     /* 位置变了，旧路线的起点已失效 */
+        try { map.setCenter(myPoint); } catch (e) {}
+        showTip('');
+        paint();
+    }
+    function startLocate() {
+        if (!geo) { showTip('地图未就绪，请稍候'); return; }
+        if (locating) { return; }
+        locating = true;
+        showTip('');
+        try { geo.getCurrentPosition(); } catch (e) {
+            locating = false;
+            showTip('当前环境不支持定位');
+        }
+    }
+
+    /* ---------- 驾车路线规划：起点为我的位置，终点为被点按的轨迹点 ---------- */
+    function fmtDistance(meters) {
+        if (!(meters > 0)) { return '路线已规划'; }
+        if (meters >= 1000) { return (meters / 1000).toFixed(1) + ' 公里'; }
+        return Math.round(meters) + ' 米';
+    }
+    function showRouteInfo(text) {
+        if (!routeInfoEl) { return; }
+        while (routeInfoEl.firstChild) { routeInfoEl.removeChild(routeInfoEl.firstChild); }
+        routeInfoEl.appendChild(document.createTextNode(text));
+        routeInfoEl.style.display = 'block';
+    }
+    function hideRouteInfo() {
+        if (!routeInfoEl) { return; }
+        while (routeInfoEl.firstChild) { routeInfoEl.removeChild(routeInfoEl.firstChild); }
+        routeInfoEl.style.display = 'none';
+    }
+    function clearRoute() {
+        routePath = null;
+        routeEndKcode = null;
+        hideRouteInfo();
+        schedule();
+    }
+    function planRoute(kcode) {
+        if (!map || typeof Careland === 'undefined') { return; }
+        if (!myPoint) { showTip('请先点定位按钮取得我的位置'); return; }
+        var end = pointOf(kcode);
+        if (!end) { showTip('无法解析该 K 码'); return; }
+        if (typeof Careland.DrivingRoute !== 'function') { showTip('当前接口不支持路线规划'); return; }
+
+        showTip('');
+        routePath = null;
+        routeEndKcode = kcode;
+        schedule();
+
+        var driving = null;
+        try { driving = new Careland.DrivingRoute(map); } catch (e) { driving = null; }
+        if (!driving) { showTip('路线规划初始化失败'); return; }
+
+        try {
+            driving.setSearchCompleteCallback(function (results) {
+                var status = null;
+                try { status = driving.getStatus(); } catch (e1) { status = null; }
+                if (status && status.errcode !== '0') { showTip('路线规划失败'); return; }
+                var plan = null, route = null, path = null;
+                try { plan = results.getPlan(0); } catch (e2) { plan = null; }
+                if (!plan) { showTip('未取到路线方案'); return; }
+                try { route = plan.getRoute(0); } catch (e3) { route = null; }
+                if (!route) { showTip('未取到驾车线路'); return; }
+                try { path = route.getPath(); } catch (e4) { path = null; }
+                if (!path || !path.length) { showTip('未取到路线坐标'); return; }
+                var dist = 0;
+                try { dist = route.getDistance(false); } catch (e5) { dist = 0; }
+                routePath = path;
+                routeEndKcode = kcode;
+                showRouteInfo('到 ' + kcode + ' · ' + fmtDistance(dist) + ' · 点此清除');
+                schedule();
+            });
+        } catch (e6) {
+            showTip('路线规划回调设置失败');
+            return;
+        }
+        routeDriving = driving;
+        try { driving.search(myPoint, end); } catch (e7) { showTip('路线规划调用失败'); }
+    }
+
+    /* ---------- 把所有记录点收进视野：先探出当前级别的像素/米，再按级别差推算 ---------- */
+    function fitAll() {
+        if (!map || !records.length) { return; }
+        var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, n = 0;
+        for (var i = 0; i < records.length; i++) {
+            var p = pointOf(records[i].kcode);
+            if (!p) { continue; }
+            if (p.x < minX) { minX = p.x; }
+            if (p.x > maxX) { maxX = p.x; }
+            if (p.y < minY) { minY = p.y; }
+            if (p.y > maxY) { maxY = p.y; }
+            n++;
+        }
+        if (!n) { return; }
+
+        var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+        var center = new Careland.Point(cx, cy);
+        var zoom = INIT_ZOOM;
+
+        if (n > 1) {
+            var el2 = document.getElementById('mymap');
+            var vw = (el2.offsetWidth || 800) * 0.8;
+            var vh = (el2.offsetHeight || 600) * 0.8;
+            var cur = INIT_ZOOM;
+            try { cur = map.getZoom(); } catch (e1) {}
+
+            var ppm = 0;   /* 当前级别下每米对应多少像素 */
+            try {
+                var px = map.pointToPixel(center);
+                var probe = map.pixelToPoint(new Careland.Pixel(px.x + 100, px.y));
+                var meters = map.getDistance(center, probe);
+                if (meters > 0) { ppm = 100 / meters; }
+            } catch (e2) { ppm = 0; }
+
+            var spanX = 0, spanY = 0;
+            try {
+                spanX = map.getDistance(new Careland.Point(minX, cy), new Careland.Point(maxX, cy));
+                spanY = map.getDistance(new Careland.Point(cx, minY), new Careland.Point(cx, maxY));
+            } catch (e3) { spanX = 0; spanY = 0; }
+
+            if (ppm > 0 && (spanX > 0 || spanY > 0)) {
+                /* 两个方向都要装得下，取更小的像素/米上限；级别向下取整更稳 */
+                var need = 0, has = false;
+                if (spanX > 0) { need = vw / spanX; has = true; }
+                if (spanY > 0) {
+                    var needY = vh / spanY;
+                    need = has ? Math.min(need, needY) : needY;
+                    has = true;
+                }
+                if (has && need > 0) {
+                    zoom = cur + Math.log(need / ppm) / Math.LN2;
+                    zoom = Math.floor(zoom);
+                    if (zoom < MIN_ZOOM) { zoom = MIN_ZOOM; }
+                    if (zoom > MAX_ZOOM) { zoom = MAX_ZOOM; }
+                }
+            }
+        }
+
+        try { map.centerAndZoom(center, zoom); } catch (e4) {
+            try { map.setCenter(center); } catch (e5) {}
+        }
+        schedule();
+    }
+
+    /* ---------- 界面 ---------- */
+    function showTip(msg) {
+        if (!tipEl) { return; }
+        while (tipEl.firstChild) { tipEl.removeChild(tipEl.firstChild); }
+        if (msg) {
+            tipEl.appendChild(document.createTextNode(msg));
+            tipEl.style.display = 'block';
+        } else {
+            tipEl.style.display = 'none';
+        }
+    }
+    function resetPlaceholder() {
+        inputEl.value = PLACEHOLDER;
+        inputEl.className = 'ph';
+    }
+    function pad2(n) {
+        return (n < 10 ? '0' : '') + n;
+    }
+    /* 记录时间显示为 月-日 时:分:秒 */
+    function fmtTime(ts) {
+        var d = new Date(ts);
+        return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
+               pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    }
+
+    function removeByButton(id, kcode) {
+        removeRecord(id, function (ok) {
+            if (!ok) { showTip('删除失败'); return; }
+            showTip('');
+            if (routeEndKcode === kcode) { clearRoute(); }
+            readAll(function (list) {
+                records = list;
+                renderHist();
+                schedule();
+            });
+        });
+    }
+
+    /* 按时间先后把全部记录铺进面板，最新的排在最上面，每条可删 */
+    function renderHist() {
+        var listEl = document.getElementById('histList');
+        var emptyEl = document.getElementById('histEmpty');
+        if (!listEl) { return; }
+        while (listEl.firstChild) { listEl.removeChild(listEl.firstChild); }
+        if (!records.length) {
+            if (emptyEl) { emptyEl.style.display = 'block'; }
+            return;
+        }
+        if (emptyEl) { emptyEl.style.display = 'none'; }
+        for (var i = records.length - 1; i >= 0; i--) {
+            var rec = records[i];
+            var row = document.createElement('div');
+            row.className = 'row';
+
+            var code = document.createElement('span');
+            code.className = 'code';
+            code.appendChild(document.createTextNode(rec.kcode));
+
+            var tm = document.createElement('span');
+            tm.className = 'time';
+            tm.appendChild(document.createTextNode(fmtTime(rec.ts)));
+
+            var del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'del';
+            del.title = '删除';
+            var ic = document.createElement('span');
+            ic.className = 'material-icons';
+            ic.appendChild(document.createTextNode('delete'));
+            del.appendChild(ic);
+            (function (id, kcode, btn) {
+                btn.onclick = function () { removeByButton(id, kcode); };
+            })(rec.id, rec.kcode, del);
+
+            row.appendChild(code);
+            row.appendChild(tm);
+            row.appendChild(del);
+            listEl.appendChild(row);
+        }
+    }
+
+    function toggleHist() {
+        var panel = document.getElementById('histPanel');
+        if (!panel) { return; }
+        histOpen = !histOpen;
+        if (histOpen) {
+            renderHist();
+            panel.style.display = 'block';
+        } else {
+            panel.style.display = 'none';
+        }
+    }
+    function setTrack(on) {
+        showTrack = !!on;
+        var sw = document.getElementById('switch');
+        if (sw) { sw.className = showTrack ? 'on' : ''; }
+        schedule();
+    }
+
+    function submit() {
+        var raw = inputEl.value;
+        if (raw === PLACEHOLDER) { raw = ''; }
+        var digits = digitsOf(raw);
+        if (!isValidKcode(digits)) {
+            showTip('K码格式不正确：应为 9 位');
+            return;
+        }
+        var kcode = normalizeKcode(digits);
+        if (!db) { showTip('本地存储不可用'); return; }
+        showTip('');
+        addRecord(kcode, function (ok) {
+            if (!ok) { showTip('写入本地库失败'); return; }
+            resetPlaceholder();
+            readAll(function (list) {
+                records = list;
+                renderHist();
+                schedule();
+            });
+        });
+    }
+
+    /* 点按轨迹点：以我的位置为起点规划驾车路线 */
+    function onOverlayClick(e) {
+        var ev = e || window.event;
+        var t = ev.target || ev.srcElement;
+        var kc = null;
+        if (t && t.getAttribute) { kc = t.getAttribute('data-kc'); }
+        if (!kc) { return; }
+        planRoute(kc);
+    }
+
+    function bindMapEvents() {
+        var keys = ['moving', 'moveend', 'zoomend', 'mapchange', 'resize',
+                    'dragstart', 'dragging', 'dragend', 'zoomstart'];
+        for (var i = 0; i < keys.length; i++) {
+            try { map.addEventListener(keys[i], schedule); } catch (e) {}
+        }
+    }
+
+    function loadApi(callback) {
+        if (!CARELAND_API || CARELAND_API.indexOf('key=null') >= 0) { callback(false); return; }
+        var done = false;
+        function finish(ok) {
+            if (done) { return; }
+            done = true;
+            callback(ok && typeof Careland !== 'undefined');
+        }
+        var script = document.createElement('script');
+        script.type = 'text/javascript';
+        script.charset = 'utf-8';
+        script.src = CARELAND_API;
+        script.onload = function () { finish(true); };
+        script.onerror = function () { finish(false); };
+        document.getElementsByTagName('head')[0].appendChild(script);
+        window.setTimeout(function () { finish(typeof Careland !== 'undefined'); }, 15000);
+    }
+
+    function initMap() {
+        map = new Careland.Map('mymap', new Careland.Point(INIT_X, INIT_Y), INIT_ZOOM);
+        map.load();
+        bindMapEvents();
+        geo = new Careland.Geolocation({
+            enableHighAccuracy: true,
+            timeout: 20000,
+            maximumAge: 0,
+            autoViewport: false,
+            onLocationComplete: onLocationComplete
+        });
+        apiReady = true;
+        tryBoot();
+    }
+
+    function tryBoot() {
+        if (!apiReady || !dbReady) { return; }
+        paint();
+        if (!fitted) { fitted = true; fitAll(); }
+    }
+
+    function initUI() {
+        inputEl = document.getElementById('kcode');
+        tipEl = document.getElementById('tip');
+        routeInfoEl = document.getElementById('routeInfo');
+        dotEl = document.getElementById('dot');
+        ringEl = document.getElementById('ring');
+        var btnHist = document.getElementById('btnHist');
+        var btnLoc = document.getElementById('btnLoc');
+        var swWrap = document.getElementById('switchWrap');
+
+        svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('xmlns', NS);
+        document.getElementById('overlay').appendChild(svg);
+        svg.onclick = onOverlayClick;
+
+        showTip('');
+        resetPlaceholder();
+        inputEl.onfocus = function () {
+            if (inputEl.value === PLACEHOLDER) { inputEl.value = ''; inputEl.className = ''; }
+        };
+        inputEl.onblur = function () {
+            if (inputEl.value === '') { resetPlaceholder(); }
+        };
+        inputEl.onkeydown = function (e) {
+            var ev = e || window.event;
+            if (ev.keyCode === 13) {
+                submit();
+                if (ev.preventDefault) { ev.preventDefault(); }
+                return false;
+            }
+            return true;
+        };
+        if (btnHist) { btnHist.onclick = toggleHist; }
+        if (btnLoc) { btnLoc.onclick = startLocate; }
+        if (routeInfoEl) { routeInfoEl.onclick = clearRoute; }
+        if (swWrap) { swWrap.onclick = function () { setTrack(!showTrack); }; }
+        setTrack(true);
+    }
+
+    function boot() {
+        initUI();
+        if (window.addEventListener) {
+            window.addEventListener('resize', schedule, false);
+        } else if (window.attachEvent) {
+            window.attachEvent('onresize', schedule);
+        }
+        openDB(function (ok) {
+            if (!ok) { dbReady = true; tryBoot(); return; }
+            readAll(function (list) {
+                records = list;
+                renderHist();
+                dbReady = true;
+                tryBoot();
+            });
+        });
+        loadApi(function (ok) {
+            if (ok && typeof Careland !== 'undefined') { initMap(); }
+        });
+    }
+
+    if (window.addEventListener) {
+        window.addEventListener('load', boot, false);
+    } else if (window.attachEvent) {
+        window.attachEvent('onload', boot);
+    }
+})();
+</script>
+</body>
+</html>
